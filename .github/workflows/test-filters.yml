@@ -26,11 +26,15 @@ jobs:
       - name: Executar filtros
         run: python filters.py
 
+      - name: Gerar relatorio das cinco melhores vagas
+        run: python report.py
+
       - name: Salvar resultados
         uses: actions/upload-artifact@v4
         with:
-          name: vagas-filtradas-dfw
+          name: relatorio-prioridade-a
           path: |
+            top5_priority_a.txt
             jobs_found.json
             filtered_jobs.json
             excluded_jobs.json
