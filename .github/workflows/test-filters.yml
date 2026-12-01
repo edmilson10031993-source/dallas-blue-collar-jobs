@@ -1,0 +1,36 @@
+
+name: Test Filters
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Executar busca de vagas
+        run: python sources.py
+
+      - name: Executar filtros
+        run: python filters.py
+
+      - name: Salvar resultados
+        uses: actions/upload-artifact@v4
+        with:
+          name: vagas-filtradas-dfw
+          path: |
+            jobs_found.json
+            filtered_jobs.json
+          if-no-files-found: error
