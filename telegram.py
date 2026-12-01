@@ -1,8 +1,8 @@
 
 import json
 import os
+import re
 import urllib.request
-import urllib.error
 from pathlib import Path
 
 ARQUIVO_VAGAS = "filtered_jobs.json"
@@ -20,14 +20,28 @@ CIDADES_DFW = [
     "haltom city", "north richland hills"
 ]
 
+CLASSIFICACAO_B_ACEITA = (
+    "cargo operacional; ausencia de experiencia nao confirmada"
+)
+
+
+def normalizar(texto):
+    return re.sub(r"\s+", " ", str(texto or "").lower()).strip()
+
 
 def local_dfw(localizacao):
-    texto = (localizacao or "").lower()
+    texto = normalizar(localizacao)
 
-    if not any(estado in texto for estado in ["tx", "texas"]):
-        return False
+    estado_valido = (
+        re.search(r"\btx\b", texto) is not None
+        or "texas" in texto
+    )
 
-    return any(cidade in texto for cidade in CIDADES_DFW)
+    cidade_valida = any(
+        cidade in texto for cidade in CIDADES_DFW
+    )
+
+    return estado_valido and cidade_valida
 
 
 def carregar_json(caminho, padrao):
@@ -42,7 +56,12 @@ def carregar_json(caminho, padrao):
 
 def salvar_historico(links):
     with open(ARQUIVO_ENVIADAS, "w", encoding="utf-8") as f:
-        json.dump(sorted(links), f, ensure_ascii=False, indent=2)
+        json.dump(
+            sorted(links),
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
 
 
 def enviar_telegram(token, chat_id, mensagem):
@@ -62,7 +81,9 @@ def enviar_telegram(token, chat_id, mensagem):
     )
 
     with urllib.request.urlopen(requisicao, timeout=30) as resposta:
-        resultado = json.loads(resposta.read().decode("utf-8"))
+        resultado = json.loads(
+            resposta.read().decode("utf-8")
+        )
 
     if not resultado.get("ok"):
         raise RuntimeError("O Telegram nao confirmou o envio.")
@@ -71,14 +92,17 @@ def enviar_telegram(token, chat_id, mensagem):
 
 
 def montar_mensagem(vaga, numero):
+    prioridade = normalizar(vaga.get("prioridade", "")).upper()
+
     return (
         "DALLAS BLUE COLLAR JOBS\n"
-        f"VAGA NOVA - PRIORIDADE A ({numero})\n\n"
+        f"VAGA NOVA - PRIORIDADE {prioridade} ({numero})\n\n"
         f"Cargo: {vaga.get('titulo', 'Nao informado')}\n"
         f"Empresa: {vaga.get('empresa', 'Nao informada')}\n"
         f"Localizacao: {vaga.get('localizacao', 'Nao informada')}\n"
         f"Pontuacao: {vaga.get('pontuacao', 0)}\n\n"
         f"Evidencia: {vaga.get('evidencia', 'Nao informada')}\n\n"
+        f"Classificacao: {vaga.get('classificacao', 'Nao informada')}\n\n"
         f"Link:\n{vaga.get('link', '')}"
     )
 
@@ -88,37 +112,80 @@ def executar():
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
 
     if not token or not chat_id:
-        raise SystemExit("ERRO: secrets do Telegram nao configurados.")
+        raise SystemExit(
+            "ERRO: secrets do Telegram nao configurados."
+        )
 
     vagas = carregar_json(ARQUIVO_VAGAS, [])
     historico = set(carregar_json(ARQUIVO_ENVIADAS, []))
 
-    candidatas = []
+    prioridade_a = []
+    prioridade_b = []
+    links_processados = set()
+
+    descartadas = 0
 
     for vaga in vagas:
         link = (vaga.get("link") or "").strip()
 
-        if (
-            vaga.get("prioridade") == "A"
-            and local_dfw(vaga.get("localizacao", ""))
-            and link
-            and link not in historico
-        ):
-            candidatas.append(vaga)
+        if not link:
+            descartadas += 1
+            continue
 
-    candidatas.sort(
+        if link in historico or link in links_processados:
+            descartadas += 1
+            continue
+
+        if not local_dfw(vaga.get("localizacao", "")):
+            descartadas += 1
+            continue
+
+        prioridade = normalizar(
+            vaga.get("prioridade", "")
+        ).upper()
+
+        classificacao = normalizar(
+            vaga.get("classificacao", "")
+        )
+
+        if prioridade == "A":
+            prioridade_a.append(vaga)
+            links_processados.add(link)
+
+        elif (
+            prioridade == "B"
+            and classificacao == CLASSIFICACAO_B_ACEITA
+        ):
+            prioridade_b.append(vaga)
+            links_processados.add(link)
+
+        else:
+            descartadas += 1
+
+    prioridade_a.sort(
         key=lambda vaga: int(vaga.get("pontuacao", 0)),
         reverse=True
     )
 
+    prioridade_b.sort(
+        key=lambda vaga: int(vaga.get("pontuacao", 0)),
+        reverse=True
+    )
+
+    # Prioridade A sempre vem primeiro.
+    # Vagas B completam as vagas restantes.
+    candidatas = prioridade_a + prioridade_b
+
     selecionadas = candidatas[:LIMITE_ENVIO]
 
-    print(f"Vagas A validas encontradas: {len(candidatas)}")
-    print(f"Vagas novas selecionadas: {len(selecionadas)}")
+    print("========== RELATORIO DE ENVIO ==========")
+    print(f"Prioridade A disponivel: {len(prioridade_a)}")
+    print(f"Prioridade B disponivel: {len(prioridade_b)}")
+    print(f"Vagas descartadas: {descartadas}")
+    print(f"Total selecionado: {len(selecionadas)}")
 
     if not selecionadas:
-        print("Nenhuma vaga nova para enviar.")
-        salvar_historico(historico)
+        print("Nenhuma vaga nova elegivel para envio.")
         return
 
     enviadas = 0
@@ -129,16 +196,27 @@ def executar():
         try:
             enviar_telegram(token, chat_id, mensagem)
 
-            historico.add(vaga["link"].strip())
+            link = vaga["link"].strip()
+            historico.add(link)
+
+            # Salva cada envio individualmente para evitar duplicatas.
             salvar_historico(historico)
 
             enviadas += 1
-            print(f"Enviada: {vaga.get('titulo')}")
+
+            print(
+                f"Enviada: {vaga.get('titulo')} "
+                f"| Prioridade {vaga.get('prioridade')}"
+            )
 
         except Exception as erro:
-            print(f"ERRO ao enviar {vaga.get('titulo')}: {erro}")
+            print(
+                f"ERRO ao enviar "
+                f"{vaga.get('titulo')}: {erro}"
+            )
             raise
 
+    print("========================================")
     print(f"Total enviado com sucesso: {enviadas}")
 
 
