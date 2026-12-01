@@ -2,164 +2,203 @@
 import json
 import urllib.request
 import urllib.error
-from html import unescape
+import re
 
+
+# Cidades da regiao metropolitana de Dallas-Fort Worth
 DFW_CITIES = [
-    "dallas", "fort worth", "arlington", "plano",
-    "irving", "garland", "frisco", "mckinney",
-    "denton", "mesquite", "carrollton", "richardson",
-    "grand prairie", "lewisville", "allen", "mansfield",
-    "euless", "bedford", "grapevine", "flower mound",
-    "southlake", "keller", "wylie", "rowlett",
-    "rockwall", "burleson", "desoto", "cedar hill",
-    "haltom city", "north richland hills"
+    "dallas",
+    "fort worth",
+    "arlington",
+    "plano",
+    "irving",
+    "garland",
+    "frisco",
+    "mckinney",
+    "denton",
+    "mesquite",
+    "carrollton",
+    "richardson",
+    "grand prairie",
+    "lewisville",
+    "allen",
+    "mansfield",
+    "euless",
+    "bedford",
+    "grapevine",
+    "flower mound",
+    "southlake",
+    "keller",
+    "wylie",
+    "rowlett",
+    "rockwall",
+    "burleson",
+    "desoto",
+    "cedar hill",
+    "haltom city",
+    "north richland hills"
+]
+
+
+LEVER_BOARDS = [
+    "sunsrce",
+    "spreetail",
+    "tsmg"
+]
+
+ASHBY_BOARDS = [
+    "t1energy",
+    "distributor-wire-cable",
+    "rarecandy",
+    "isembard",
+    "base-power",
+    "cloudtrucks"
 ]
 
 
 def consultar_json(url):
-    req = urllib.request.Request(
+    requisicao = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "DallasBlueCollarJobs/1.0",
-            "Accept": "application/json"
+            "User-Agent": "Mozilla/5.0 DallasBlueCollarJobs/1.0"
         }
     )
 
-    with urllib.request.urlopen(req, timeout=25) as response:
-        return json.loads(response.read().decode("utf-8"))
+    with urllib.request.urlopen(requisicao, timeout=30) as resposta:
+        return json.loads(resposta.read().decode("utf-8"))
 
 
 def localizacao_dfw(location):
     texto = (location or "").lower()
 
-    if "texas" in texto or "tx" in texto:
-        return any(city in texto for city in DFW_CITIES) or \
-               "dallas-fort worth" in texto
+    # Exige identificacao explicita do Texas.
+    # Isso evita aceitar cidades homonimas de outros estados.
+    if not re.search(r"\btx\b|\btexas\b", texto):
+        return False
 
-    return any(city in texto for city in DFW_CITIES)
+    return any(cidade in texto for cidade in DFW_CITIES)
 
 
-def buscar_lever(sites):
-    vagas = []
+def buscar_lever(site):
+    url = f"https://api.lever.co/v0/postings/{site}?mode=json"
 
-    for site in sites:
-        try:
-            url = f"https://api.lever.co/v0/postings/{site}?mode=json"
-            dados = consultar_json(url)
+    try:
+        dados = consultar_json(url)
+        vagas = []
 
-            for job in dados:
-                categorias = job.get("categories") or {}
-                location = categorias.get("location", "")
+        for vaga in dados:
+            categorias = vaga.get("categories", {})
 
-                if not localizacao_dfw(location):
-                    continue
+            localizacao = categorias.get("location", "")
+            titulo = vaga.get("text", "Sem titulo")
+            descricao = vaga.get("descriptionPlain", "")
+            link = vaga.get("hostedUrl", "")
 
+            if localizacao_dfw(localizacao):
                 vagas.append({
-                    "title": job.get("text", ""),
-                    "company_board": site,
-                    "location": location,
-                    "description": job.get("descriptionPlain", ""),
-                    "url": job.get("hostedUrl", ""),
-                    "apply_url": job.get("applyUrl", ""),
-                    "source": "Lever",
-                    "published": job.get("createdAt")
+                    "empresa": site,
+                    "titulo": titulo,
+                    "localizacao": localizacao,
+                    "descricao": descricao,
+                    "link": link,
+                    "fonte": "Lever"
                 })
 
-            print(f"Lever {site}: consulta concluida")
+        print(f"Lever {site}: {len(vagas)} vagas DFW")
+        return vagas
 
-        except Exception as erro:
-            print(f"Lever {site}: ERRO - {erro}")
+    except Exception as erro:
+        print(f"Lever {site}: ERRO - {erro}")
+        return []
 
-    return vagas
 
+def buscar_ashby(board):
+    url = (
+        "https://api.ashbyhq.com/posting-api/job-board/"
+        f"{board}?includeCompensation=true"
+    )
 
-def buscar_ashby(boards):
-    vagas = []
+    try:
+        dados = consultar_json(url)
+        vagas = []
 
-    for board in boards:
-        try:
-            url = (
-                "https://api.ashbyhq.com/posting-api/"
-                f"job-board/{board}?includeCompensation=true"
-            )
+        for vaga in dados.get("jobs", []):
+            localizacao = vaga.get("location", "")
+            titulo = vaga.get("title", "Sem titulo")
+            descricao = vaga.get("descriptionPlain", "")
+            link = vaga.get("jobUrl", "")
 
-            dados = consultar_json(url)
-
-            for job in dados.get("jobs", []):
-                if not job.get("isListed", True):
-                    continue
-
-                locations = [job.get("location", "")]
-
-                for secondary in job.get("secondaryLocations", []):
-                    locations.append(secondary.get("location", ""))
-
-                local = next(
-                    (loc for loc in locations if localizacao_dfw(loc)),
-                    None
-                )
-
-                if not local:
-                    continue
-
-                compensation = job.get("compensation") or {}
-
+            if localizacao_dfw(localizacao):
                 vagas.append({
-                    "title": job.get("title", ""),
-                    "company_board": board,
-                    "location": local,
-                    "description": job.get("descriptionPlain", ""),
-                    "url": job.get("jobUrl", ""),
-                    "apply_url": job.get("applyUrl", ""),
-                    "salary": compensation.get(
-                        "scrapeableCompensationSalarySummary", ""
-                    ),
-                    "source": "Ashby",
-                    "published": job.get("publishedAt")
+                    "empresa": board,
+                    "titulo": titulo,
+                    "localizacao": localizacao,
+                    "descricao": descricao,
+                    "link": link,
+                    "fonte": "Ashby"
                 })
 
-            print(f"Ashby {board}: consulta concluida")
+        print(f"Ashby {board}: {len(vagas)} vagas DFW")
+        return vagas
 
-        except Exception as erro:
-            print(f"Ashby {board}: ERRO - {erro}")
+    except Exception as erro:
+        print(f"Ashby {board}: ERRO - {erro}")
+        return []
 
-    return vagas
 
+def remover_duplicadas(vagas):
+    resultado = []
+    links_encontrados = set()
 
-def main():
-    with open("boards.json", "r", encoding="utf-8") as arquivo:
-        boards = json.load(arquivo)
-
-    vagas = []
-
-    vagas.extend(buscar_lever(boards.get("lever", [])))
-    vagas.extend(buscar_ashby(boards.get("ashby", [])))
-
-    # Remove duplicatas por link
-    unicas = {}
     for vaga in vagas:
-        link = vaga.get("apply_url") or vaga.get("url")
-        if link:
-            unicas[link] = vaga
+        link = vaga.get("link", "").strip()
 
-    vagas = list(unicas.values())
+        if not link:
+            continue
+
+        if link not in links_encontrados:
+            links_encontrados.add(link)
+            resultado.append(vaga)
+
+    return resultado
+
+
+def executar_busca():
+    todas_as_vagas = []
+
+    print("Iniciando pesquisa de empregos em Dallas-Fort Worth...")
+    print("Filtro geografico: cidades da regiao DFW, Texas.")
+    print()
+
+    for site in LEVER_BOARDS:
+        todas_as_vagas.extend(buscar_lever(site))
+
+    for board in ASHBY_BOARDS:
+        todas_as_vagas.extend(buscar_ashby(board))
+
+    vagas_unicas = remover_duplicadas(todas_as_vagas)
 
     with open("jobs_found.json", "w", encoding="utf-8") as arquivo:
-        json.dump(vagas, arquivo, indent=2, ensure_ascii=False)
+        json.dump(
+            vagas_unicas,
+            arquivo,
+            ensure_ascii=False,
+            indent=2
+        )
 
-    print("\n========== RESULTADO ==========")
-    print(f"Vagas encontradas na regiao DFW: {len(vagas)}")
+    print()
+    print("========== RESULTADO ==========")
+    print(f"Total de vagas encontradas: {len(vagas_unicas)}")
+    print()
 
-    for vaga in vagas[:15]:
-        print("\n------------------------------")
-        print("Empresa/portal:", vaga["company_board"])
-        print("Cargo:", vaga["title"])
-        print("Local:", vaga["location"])
-        print("Fonte:", vaga["source"])
-        print("Link:", vaga["url"])
-
-    print("\nArquivo jobs_found.json criado.")
+    for vaga in vagas_unicas[:20]:
+        print(f"Empresa: {vaga['empresa']}")
+        print(f"Cargo: {vaga['titulo']}")
+        print(f"Local: {vaga['localizacao']}")
+        print(f"Fonte: {vaga['fonte']}")
+        print(f"Link: {vaga['link']}")
+        print("-" * 50)
 
 
 if __name__ == "__main__":
-    main()
+    executar_busca()
