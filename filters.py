@@ -3,117 +3,51 @@ import json
 import re
 from pathlib import Path
 
-
 ARQUIVO_ENTRADA = "jobs_found.json"
 ARQUIVO_SELECIONADAS = "filtered_jobs.json"
 ARQUIVO_EXCLUIDAS = "excluded_jobs.json"
 
-
-# Cargos operacionais que interessam ao projeto
 PALAVRAS_OPERACIONAIS = [
-    "warehouse",
-    "material handler",
-    "package handler",
-    "picker",
-    "packer",
-    "order selector",
-    "order picker",
-    "shipping",
-    "receiving",
-    "inventory associate",
-    "inventory clerk",
-    "inventory specialist",
-    "forklift",
-    "production",
-    "manufacturing",
-    "assembly",
-    "assembler",
-    "machinist",
-    "machine operator",
-    "production operator",
-    "mechanic",
-    "maintenance",
-    "maintenance helper",
-    "facilities technician",
-    "equipment technician",
-    "electrical technician",
-    "field technician",
-    "general labor",
-    "laborer",
-    "construction",
-    "electrician",
-    "plumber",
-    "installer",
-    "janitor",
-    "cleaner",
-    "housekeeping",
-    "groundskeeper",
-    "landscaping",
-    "delivery driver",
-    "truck driver",
-    "box truck driver",
-    "warehouse driver",
-    "commercial driver",
-    "depot operator",
-    "depot specialist",
-    "shipping associate",
-    "receiving associate",
-    "quality inspector",
-    "quality assurance inspector",
-    "quality technician",
-    "quality assurance technician",
-    "field surveyor",
-    "pipe table operator",
-    "industrial hose fabricator",
-    "wireman",
-    "factory worker",
-    "factory associate",
-    "production associate",
-    "process technician",
-    "ehs technician",
-    "driver"
+    "warehouse", "material handler", "package handler",
+    "picker", "packer", "order selector", "order picker",
+    "shipping", "receiving", "inventory associate",
+    "inventory clerk", "inventory specialist", "forklift",
+    "production", "manufacturing", "assembly", "assembler",
+    "machinist", "machine operator", "production operator",
+    "mechanic", "maintenance", "maintenance helper",
+    "facilities technician", "equipment technician",
+    "electrical technician", "field technician",
+    "general labor", "laborer", "construction",
+    "electrician", "plumber", "installer", "janitor",
+    "cleaner", "housekeeping", "groundskeeper",
+    "landscaping", "delivery driver", "truck driver",
+    "box truck driver", "warehouse driver",
+    "commercial driver", "depot operator",
+    "depot specialist", "shipping associate",
+    "receiving associate", "quality inspector",
+    "quality assurance inspector", "quality technician",
+    "quality assurance technician", "field surveyor",
+    "pipe table operator", "industrial hose fabricator",
+    "wireman", "factory worker", "factory associate",
+    "production associate", "process technician",
+    "ehs technician", "driver"
 ]
 
-
-# Cargos que devem ser excluidos pelo titulo
 PALAVRAS_EXCLUSAO = [
-    "account manager",
-    "sales",
-    "sales representative",
-    "business development",
-    "project manager",
-    "program manager",
-    "area manager",
-    "operations manager",
-    "warehouse manager",
-    "supervisor",
-    "director",
-    "vice president",
-    "software",
-    "developer",
-    "engineer",
-    "data analyst",
-    "data assessment",
-    "human resources",
-    "recruiter",
-    "marketing",
-    "customer success",
-    "customer service",
-    "administrative",
-    "administrator",
-    "coordinator",
-    "licensed aircraft engineer",
-    "journeyman electrician",
-    "crew lead",
-    "shift lead",
-    "fulfillment center lead",
-    "team lead",
-    "general application",
-    "factory advisor"
+    "account manager", "sales", "sales representative",
+    "business development", "project manager",
+    "program manager", "area manager", "operations manager",
+    "warehouse manager", "supervisor", "director",
+    "vice president", "software", "developer", "engineer",
+    "data analyst", "data assessment", "human resources",
+    "recruiter", "marketing", "customer success",
+    "customer service", "administrative", "administrator",
+    "coordinator", "licensed aircraft engineer",
+    "journeyman electrician", "crew lead", "shift lead",
+    "fulfillment center lead", "team lead",
+    "general application", "factory advisor"
 ]
 
-
-# Evidencias diretas de que experiencia anterior nao e exigida
 TERMOS_SEM_EXPERIENCIA = [
     "no experience required",
     "no experience necessary",
@@ -129,8 +63,6 @@ TERMOS_SEM_EXPERIENCIA = [
     "previous experience is not required"
 ]
 
-
-# Evidencias de treinamento oferecido pela empresa
 TERMOS_TREINAMENTO = [
     "we will train",
     "we'll train",
@@ -149,19 +81,22 @@ TERMOS_TREINAMENTO = [
     "no experience needed, training provided"
 ]
 
-
-# Indicacoes de vaga de nivel inicial
+# Expressões que descrevem a própria vaga como entry-level.
+# A palavra entry-level isolada nao e suficiente.
 TERMOS_ENTRY_LEVEL = [
-    "entry-level",
-    "entry level",
-    "entrylevel",
-    "beginner friendly",
-    "suitable for beginners",
-    "no experience needed"
+    "this is an entry-level role",
+    "this is an on-site, entry-level role",
+    "this is an onsite, entry-level role",
+    "entry-level position",
+    "entry level position",
+    "entry-level opportunity",
+    "entry level opportunity",
+    "entry-level role",
+    "entry level role",
+    "entry-level job",
+    "entry level job"
 ]
 
-
-# Requisitos de experiencia que impedem a classificacao A
 PADROES_EXPERIENCIA_OBRIGATORIA = [
     r"\bminimum of \d+ years? of experience\b",
     r"\bat least \d+ years? of experience\b",
@@ -179,8 +114,6 @@ PADROES_EXPERIENCIA_OBRIGATORIA = [
     r"\bat least two years of experience\b"
 ]
 
-
-# Requisitos profissionais que impedem a classificacao A
 PADROES_LICENCA_OBRIGATORIA = [
     r"\bcdl required\b",
     r"\bmust have (a )?cdl\b",
@@ -197,18 +130,10 @@ PADROES_LICENCA_OBRIGATORIA = [
     r"\blicense required\b"
 ]
 
-
-# Palavras que indicam preferencia, e nao obrigacao
 TERMOS_PREFERENCIA = [
-    "preferred",
-    "preferably",
-    "preferred but not required",
-    "a plus",
-    "nice to have",
-    "desired",
-    "ideally",
-    "is a plus",
-    "not required"
+    "preferred", "preferably", "preferred but not required",
+    "a plus", "nice to have", "desired", "ideally",
+    "is a plus", "not required"
 ]
 
 
@@ -248,13 +173,13 @@ def encontrar_evidencia(texto, termos):
     return None
 
 
-def calcular_pontuacao(texto, evidencia):
+def calcular_pontuacao(texto):
     pontuacao = 0
 
     if contem_termo(texto, TERMOS_SEM_EXPERIENCIA):
         pontuacao += 100
 
-    if "paid training" in texto or "paid training" in evidencia:
+    if "paid training" in texto:
         pontuacao += 90
     elif contem_termo(texto, TERMOS_TREINAMENTO):
         pontuacao += 75
@@ -262,22 +187,12 @@ def calcular_pontuacao(texto, evidencia):
     if contem_termo(texto, TERMOS_ENTRY_LEVEL):
         pontuacao += 50
 
-    # Cargos de entrada com treinamento tendem a ser mais acessiveis.
-    if any(
-        termo in texto
-        for termo in [
-            "warehouse associate",
-            "material handler",
-            "package handler",
-            "production associate",
-            "shipping associate",
-            "receiving associate",
-            "general labor",
-            "order selector",
-            "picker",
-            "packer"
-        ]
-    ):
+    if any(termo in texto for termo in [
+        "warehouse associate", "material handler",
+        "package handler", "production associate",
+        "shipping associate", "receiving associate",
+        "general labor", "order selector", "picker", "packer"
+    ]):
         pontuacao += 15
 
     return pontuacao
@@ -286,50 +201,30 @@ def calcular_pontuacao(texto, evidencia):
 def classificar_vaga(vaga):
     titulo = normalizar(vaga.get("titulo", ""))
     descricao = normalizar(vaga.get("descricao", ""))
-    texto_completo = titulo + ". " + descricao
+    texto = titulo + ". " + descricao
 
     resultado = vaga.copy()
     resultado["pontuacao"] = 0
     resultado["evidencia"] = ""
 
-    # Excluir cargos fora do objetivo
     if contem_termo(titulo, PALAVRAS_EXCLUSAO):
         resultado["prioridade"] = "C"
         resultado["classificacao"] = "Cargo fora do perfil operacional"
         return resultado
 
-    # Identificar cargos operacionais
     if not contem_termo(titulo, PALAVRAS_OPERACIONAIS):
         resultado["prioridade"] = "C"
         resultado["classificacao"] = "Cargo operacional nao identificado"
         return resultado
 
     requisito_experiencia = encontrar_requisito_obrigatorio(
-        texto_completo,
-        PADROES_EXPERIENCIA_OBRIGATORIA
+        texto, PADROES_EXPERIENCIA_OBRIGATORIA
     )
 
     requisito_licenca = encontrar_requisito_obrigatorio(
-        texto_completo,
-        PADROES_LICENCA_OBRIGATORIA
+        texto, PADROES_LICENCA_OBRIGATORIA
     )
 
-    evidencia_sem_experiencia = encontrar_evidencia(
-        texto_completo,
-        TERMOS_SEM_EXPERIENCIA
-    )
-
-    evidencia_treinamento = encontrar_evidencia(
-        texto_completo,
-        TERMOS_TREINAMENTO
-    )
-
-    evidencia_entry_level = encontrar_evidencia(
-        texto_completo,
-        TERMOS_ENTRY_LEVEL
-    )
-
-    # Requisito obrigatorio prevalece sobre mencoes genericas.
     if requisito_experiencia:
         resultado["prioridade"] = "B"
         resultado["classificacao"] = "Experiencia minima obrigatoria identificada"
@@ -342,29 +237,20 @@ def classificar_vaga(vaga):
         resultado["evidencia"] = requisito_licenca
         return resultado
 
-    # A exige evidencia objetiva de acessibilidade para iniciantes.
     evidencia = (
-        evidencia_sem_experiencia
-        or evidencia_treinamento
-        or evidencia_entry_level
+        encontrar_evidencia(texto, TERMOS_SEM_EXPERIENCIA)
+        or encontrar_evidencia(texto, TERMOS_TREINAMENTO)
+        or encontrar_evidencia(texto, TERMOS_ENTRY_LEVEL)
     )
 
     if evidencia:
         resultado["prioridade"] = "A"
-        resultado["classificacao"] = (
-            "Anuncio indica vaga de entrada, ausencia de experiencia "
-            "exigida ou treinamento oferecido"
-        )
+        resultado["classificacao"] = "Evidencia objetiva de vaga acessivel a iniciantes"
         resultado["evidencia"] = evidencia
-        resultado["pontuacao"] = calcular_pontuacao(
-            texto_completo,
-            evidencia
-        )
+        resultado["pontuacao"] = calcular_pontuacao(texto)
     else:
         resultado["prioridade"] = "B"
-        resultado["classificacao"] = (
-            "Cargo operacional; ausencia de experiencia nao confirmada"
-        )
+        resultado["classificacao"] = "Cargo operacional; ausencia de experiencia nao confirmada"
 
     return resultado
 
@@ -373,10 +259,9 @@ def executar_filtro():
     caminho = Path(ARQUIVO_ENTRADA)
 
     if not caminho.exists():
-        print(f"ERRO: arquivo {ARQUIVO_ENTRADA} nao encontrado.")
-        raise SystemExit(1)
+        raise SystemExit(f"ERRO: {ARQUIVO_ENTRADA} nao encontrado.")
 
-    with open(caminho, "r", encoding="utf-8") as arquivo:
+    with open(caminho, encoding="utf-8") as arquivo:
         vagas = json.load(arquivo)
 
     prioridade_a = []
@@ -393,17 +278,14 @@ def executar_filtro():
         else:
             prioridade_c.append(resultado)
 
-    # As melhores vagas A aparecem primeiro.
     prioridade_a.sort(
         key=lambda vaga: vaga.get("pontuacao", 0),
         reverse=True
     )
 
-    selecionadas = prioridade_a + prioridade_b
-
     with open(ARQUIVO_SELECIONADAS, "w", encoding="utf-8") as arquivo:
         json.dump(
-            selecionadas,
+            prioridade_a + prioridade_b,
             arquivo,
             ensure_ascii=False,
             indent=2
@@ -417,30 +299,23 @@ def executar_filtro():
             indent=2
         )
 
-    print()
-    print("========== RESULTADO DOS FILTROS ==========")
+    print("========== RESULTADO ==========")
     print(f"Vagas recebidas: {len(vagas)}")
     print(f"Prioridade A: {len(prioridade_a)}")
     print(f"Prioridade B: {len(prioridade_b)}")
-    print(f"Prioridade C - excluidas: {len(prioridade_c)}")
-    print(f"Total selecionado: {len(selecionadas)}")
-    print()
+    print(f"Prioridade C: {len(prioridade_c)}")
 
-    print("========== RANKING PRIORIDADE A ==========")
-
-    for indice, vaga in enumerate(prioridade_a, start=1):
-        print(f"{indice}. {vaga.get('titulo')}")
-        print(f"   Empresa: {vaga.get('empresa')}")
-        print(f"   Local: {vaga.get('localizacao')}")
-        print(f"   Pontuacao: {vaga.get('pontuacao')}")
-        print(f"   Evidencia: {vaga.get('evidencia')}")
-        print(f"   Link: {vaga.get('link')}")
-        print("-" * 50)
-
-    print()
-    print("Arquivos gerados:")
-    print(ARQUIVO_SELECIONADAS)
-    print(ARQUIVO_EXCLUIDAS)
+    print("\n========== PRIORIDADE A ==========")
+    for vaga in prioridade_a:
+        print(
+            vaga.get("titulo"),
+            "|",
+            vaga.get("empresa"),
+            "| Pontuacao:",
+            vaga.get("pontuacao"),
+            "|",
+            vaga.get("link")
+        )
 
 
 if __name__ == "__main__":
