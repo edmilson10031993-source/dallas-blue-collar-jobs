@@ -1,0 +1,50 @@
+
+name: Dallas Blue Collar Jobs - Telegram
+
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  monitorar-e-enviar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Buscar vagas
+        run: python sources.py
+
+      - name: Classificar vagas
+        run: python filters.py
+
+      - name: Enviar vagas novas ao Telegram
+        run: python telegram.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Salvar historico de vagas enviadas
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ -n "$(git status --porcelain sent_jobs.json)" ]; then
+            git add sent_jobs.json
+            git commit -m "Atualizar historico de vagas enviadas"
+            git push
+          else
+            echo "Nenhuma alteracao no historico."
+          fi
