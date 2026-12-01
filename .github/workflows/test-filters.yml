@@ -33,4 +33,5 @@ jobs:
           path: |
             jobs_found.json
             filtered_jobs.json
+            excluded_jobs.json
           if-no-files-found: error
