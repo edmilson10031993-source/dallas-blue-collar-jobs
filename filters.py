@@ -5,10 +5,11 @@ from pathlib import Path
 
 
 ARQUIVO_ENTRADA = "jobs_found.json"
-ARQUIVO_SAIDA = "filtered_jobs.json"
+ARQUIVO_SELECIONADAS = "filtered_jobs.json"
+ARQUIVO_EXCLUIDAS = "excluded_jobs.json"
 
 
-# Cargos operacionais que interessam ao projeto
+# Cargos operacionais relevantes para o projeto
 PALAVRAS_OPERACIONAIS = [
     "warehouse",
     "material handler",
@@ -62,7 +63,7 @@ PALAVRAS_OPERACIONAIS = [
 ]
 
 
-# Cargos e funções que não fazem parte do objetivo
+# Cargos que não fazem parte do objetivo
 PALAVRAS_EXCLUSAO = [
     "account manager",
     "sales",
@@ -82,7 +83,6 @@ PALAVRAS_EXCLUSAO = [
     "data analyst",
     "data assessment",
     "human resources",
-    "hr ",
     "recruiter",
     "marketing",
     "customer success",
@@ -98,34 +98,60 @@ PALAVRAS_EXCLUSAO = [
 ]
 
 
-# Evidências de que a empresa aceita iniciantes
+# Expressões que comprovam que a experiência não é exigida
 TERMOS_SEM_EXPERIENCIA = [
     "no experience required",
     "no experience necessary",
     "no prior experience required",
     "no previous experience required",
-    "entry-level",
-    "entry level",
-    "will train",
-    "willing to train",
-    "training provided",
-    "paid training",
-    "training will be provided",
     "experience not required",
-    "beginner",
-    "beginners welcome"
+    "no previous experience necessary",
+    "no prior experience necessary",
+    "no experience needed"
 ]
 
 
-# Indicações de experiência mínima exigida
-PADROES_EXPERIENCIA = [
+# Expressões de treinamento diretamente oferecido pela empresa
+TERMOS_TREINAMENTO = [
+    "we will train",
+    "we'll train",
+    "will train the right candidate",
+    "training will be provided",
+    "training provided for this role",
+    "paid training provided",
+    "on-the-job training provided",
+    "on the job training provided",
+    "full training provided",
+    "no experience needed, training provided"
+]
+
+
+# Requisitos explícitos de experiência mínima
+PADROES_EXPERIENCIA_OBRIGATORIA = [
     r"\bminimum of \d+ years? of experience\b",
-    r"\b\d+\+ years? of experience\b",
     r"\bat least \d+ years? of experience\b",
     r"\brequires? \d+ years? of experience\b",
+    r"\bmust have \d+ years? of experience\b",
+    r"\b\d+\+ years? of experience required\b",
+    r"\b\d+ years? of experience is required\b",
     r"\bminimum \d+ years? experience\b",
     r"\b\d+ years? minimum experience\b",
-    r"\bmust have \d+ years? of experience\b"
+    r"\bminimum of \d+ years? experience\b",
+    r"\b\d+\+ years? experience required\b"
+]
+
+
+# Linguagem que indica preferência, não obrigação
+TERMOS_PREFERENCIA = [
+    "preferred",
+    "preferably",
+    "preferred but not required",
+    "a plus",
+    "nice to have",
+    "desired",
+    "ideally",
+    "is a plus",
+    "not required"
 ]
 
 
@@ -137,55 +163,97 @@ def contem_termo(texto, termos):
     return any(termo in texto for termo in termos)
 
 
-def experiencia_exigida(texto):
-    return any(
-        re.search(padrao, texto)
-        for padrao in PADROES_EXPERIENCIA
-    )
+def dividir_frases(texto):
+    return re.split(r"(?<=[.!?;])\s+|\n+", texto)
+
+
+def encontrar_requisito_obrigatorio(texto):
+    frases = dividir_frases(texto)
+
+    for frase in frases:
+        frase = normalizar(frase)
+
+        tem_experiencia = any(
+            re.search(padrao, frase)
+            for padrao in PADROES_EXPERIENCIA_OBRIGATORIA
+        )
+
+        if not tem_experiencia:
+            continue
+
+        if contem_termo(frase, TERMOS_PREFERENCIA):
+            continue
+
+        return frase
+
+    return None
+
+
+def encontrar_evidencia_sem_experiencia(texto):
+    frases = dividir_frases(texto)
+
+    for frase in frases:
+        frase = normalizar(frase)
+
+        if contem_termo(frase, TERMOS_SEM_EXPERIENCIA):
+            return frase
+
+        if contem_termo(frase, TERMOS_TREINAMENTO):
+            return frase
+
+    return None
 
 
 def classificar_vaga(vaga):
     titulo = normalizar(vaga.get("titulo", ""))
     descricao = normalizar(vaga.get("descricao", ""))
 
-    texto_completo = titulo + " " + descricao
-
-    # Primeiro, elimina cargos incompatíveis com o projeto
+    # A exclusão é aplicada ao título para evitar eliminar
+    # uma vaga operacional por palavras incidentais na descrição.
     if contem_termo(titulo, PALAVRAS_EXCLUSAO):
-        return None
+        resultado = vaga.copy()
+        resultado["prioridade"] = "C"
+        resultado["classificacao"] = "Cargo fora do perfil operacional"
+        return resultado
 
-    # A vaga precisa ter relação com trabalho operacional
     if not contem_termo(titulo, PALAVRAS_OPERACIONAIS):
-        return None
+        resultado = vaga.copy()
+        resultado["prioridade"] = "C"
+        resultado["classificacao"] = "Cargo operacional nao identificado"
+        return resultado
 
-    exige_experiencia = experiencia_exigida(texto_completo)
+    texto_completo = titulo + ". " + descricao
 
-    evidencia_sem_experiencia = contem_termo(
-        texto_completo,
-        TERMOS_SEM_EXPERIENCIA
-    )
+    requisito = encontrar_requisito_obrigatorio(texto_completo)
+    evidencia = encontrar_evidencia_sem_experiencia(texto_completo)
 
-    vaga_classificada = vaga.copy()
+    resultado = vaga.copy()
 
-    if evidencia_sem_experiencia and not exige_experiencia:
-        vaga_classificada["prioridade"] = "A"
-        vaga_classificada["classificacao"] = (
-            "Evidencia de contratacao sem experiencia"
+    # Um requisito obrigatório prevalece sobre menções genéricas
+    # a treinamento ou entry-level.
+    if requisito:
+        resultado["prioridade"] = "B"
+        resultado["classificacao"] = (
+            "Experiencia minima obrigatoria identificada"
         )
+        resultado["evidencia"] = requisito
 
-    elif exige_experiencia:
-        vaga_classificada["prioridade"] = "B"
-        vaga_classificada["classificacao"] = (
-            "Cargo operacional com experiencia minima mencionada"
+    elif evidencia:
+        resultado["prioridade"] = "A"
+        resultado["classificacao"] = (
+            "Anuncio indica ausencia de experiencia exigida "
+            "ou treinamento oferecido"
         )
+        resultado["evidencia"] = evidencia
 
     else:
-        vaga_classificada["prioridade"] = "B"
-        vaga_classificada["classificacao"] = (
-            "Cargo operacional; experiencia nao confirmada"
+        resultado["prioridade"] = "B"
+        resultado["classificacao"] = (
+            "Cargo operacional; ausencia de experiencia nao confirmada"
         )
+        resultado["evidencia"] = ""
 
-    return vaga_classificada
+    return resultado
 
 
 def executar_filtro():
@@ -200,25 +268,33 @@ def executar_filtro():
 
     prioridade_a = []
     prioridade_b = []
-    excluidas = 0
+    prioridade_c = []
 
     for vaga in vagas:
         resultado = classificar_vaga(vaga)
 
-        if resultado is None:
-            excluidas += 1
-            continue
-
         if resultado["prioridade"] == "A":
             prioridade_a.append(resultado)
-        else:
+
+        elif resultado["prioridade"] == "B":
             prioridade_b.append(resultado)
 
-    vagas_filtradas = prioridade_a + prioridade_b
+        else:
+            prioridade_c.append(resultado)
 
-    with open(ARQUIVO_SAIDA, "w", encoding="utf-8") as arquivo:
+    selecionadas = prioridade_a + prioridade_b
+
+    with open(ARQUIVO_SELECIONADAS, "w", encoding="utf-8") as arquivo:
         json.dump(
-            vagas_filtradas,
+            selecionadas,
+            arquivo,
+            ensure_ascii=False,
+            indent=2
+        )
+
+    with open(ARQUIVO_EXCLUIDAS, "w", encoding="utf-8") as arquivo:
+        json.dump(
+            prioridade_c,
             arquivo,
             ensure_ascii=False,
             indent=2
@@ -227,10 +303,10 @@ def executar_filtro():
     print()
     print("========== RESULTADO DOS FILTROS ==========")
     print(f"Vagas recebidas: {len(vagas)}")
-    print(f"Prioridade A - sem experiencia confirmada: {len(prioridade_a)}")
-    print(f"Prioridade B - experiencia nao confirmada ou exigida: {len(prioridade_b)}")
-    print(f"Excluidas: {excluidas}")
-    print(f"Total selecionado: {len(vagas_filtradas)}")
+    print(f"Prioridade A: {len(prioridade_a)}")
+    print(f"Prioridade B: {len(prioridade_b)}")
+    print(f"Prioridade C - excluidas: {len(prioridade_c)}")
+    print(f"Vagas selecionadas: {len(selecionadas)}")
     print()
 
     print("========== PRIORIDADE A ==========")
@@ -239,11 +315,12 @@ def executar_filtro():
         print(f"Cargo: {vaga.get('titulo')}")
         print(f"Empresa: {vaga.get('empresa')}")
         print(f"Local: {vaga.get('localizacao')}")
+        print(f"Evidencia: {vaga.get('evidencia')}")
         print(f"Link: {vaga.get('link')}")
         print("-" * 40)
 
     print()
-    print(f"Arquivo gerado: {ARQUIVO_SAIDA}")
+    print(f"Arquivos gerados: {ARQUIVO_SELECIONADAS} e {ARQUIVO_EXCLUIDAS}")
 
 
 if __name__ == "__main__":
